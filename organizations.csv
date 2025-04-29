@@ -1,0 +1,21 @@
+organizationId,name,type
+org1,Stanford University,university
+org2,MIT,university
+org3,Harvard University,university
+org4,"University of California, Berkeley",university
+org5,University of Oxford,university
+org6,University of Cambridge,university
+org7,ETH Zurich,university
+org8,University of Toronto,university
+org9,National University of Singapore,university
+org10,University of Michigan,university
+org11,Google Research,company
+org12,Microsoft Research,company
+org13,IBM Research,company
+org14,Meta AI Research,company
+org15,Amazon Science,company
+org16,Apple,company
+org17,Intel Labs,company
+org18,Nvidia Research,company
+org19,Samsung Research,company
+org20,Huawei Research,company
