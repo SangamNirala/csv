@@ -1,0 +1,495 @@
+{
+  "name": "Audio & Image to PDF Workflow - Enhanced",
+  "nodes": [
+    {
+      "parameters": {
+        "formTitle": "🎵 Audio & Image to PDF Generator",
+        "formDescription": "Upload an image and provide a Google Drive audio link to generate a professional PDF report with transcription",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "Google Drive Audio URL",
+              "fieldType": "text",
+              "requiredField": true,
+              "fieldOptions": {
+                "placeholder": "https://drive.google.com/file/d/your-file-id/view",
+                "description": "Paste the shareable Google Drive link to your audio file"
+              }
+            },
+            {
+              "fieldLabel": "Upload Image",
+              "fieldType": "file",
+              "requiredField": true,
+              "fieldOptions": {
+                "acceptFileTypes": "image/jpeg,image/jpg,image/png,image/gif,image/webp",
+                "multipleFiles": false
+              }
+            },
+            {
+              "fieldLabel": "Your Name (Optional)",
+              "fieldType": "text",
+              "requiredField": false,
+              "fieldOptions": {
+                "placeholder": "Enter your name for the PDF report"
+              }
+            }
+          ]
+        },
+        "respondWithOptions": {
+          "values": [
+            {
+              "key": "text",
+              "value": "✅ Thank you! Your audio and image are being processed. The PDF will be ready shortly."
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2.2,
+      "position": [100, 300],
+      "id": "form-trigger",
+      "name": "Form Submission",
+      "webhookId": "a72ecc3c-c03c-4986-8ffe-975a2e95a893"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Extract Google Drive file ID and prepare data\nconst formData = $input.all()[0].json.formData;\nconst audioUrl = formData['Google Drive Audio URL'];\nconst userName = formData['Your Name (Optional)'] || 'User';\n\n// Extract file ID from various Google Drive URL formats\nlet fileId = '';\nif (audioUrl && audioUrl.includes('drive.google.com')) {\n  const patterns = [\n    /\\/d\\/([a-zA-Z0-9-_]+)/, // /d/FILE_ID\n    /id=([a-zA-Z0-9-_]+)/, // id=FILE_ID\n    /file\\/d\\/([a-zA-Z0-9-_]+)/, // file/d/FILE_ID\n    /open\\?id=([a-zA-Z0-9-_]+)/ // open?id=FILE_ID\n  ];\n  \n  for (const pattern of patterns) {\n    const match = audioUrl.match(pattern);\n    if (match) {\n      fileId = match[1];\n      break;\n    }\n  }\n}\n\nif (!fileId) {\n  throw new Error('Could not extract file ID from Google Drive URL. Please ensure you are using a valid shareable Google Drive link.');\n}\n\n// Get image data from form submission\nconst imageData = $input.all()[0].binary && $input.all()[0].binary.data;\nlet base64Image = '';\nlet imageType = 'png';\nlet imageMimeType = 'image/png';\n\nif (imageData) {\n  base64Image = imageData.data.toString('base64');\n  imageMimeType = imageData.mimeType || 'image/png';\n  imageType = imageMimeType.split('/')[1] || 'png';\n}\n\nreturn [{\n  json: {\n    fileId: fileId,\n    downloadUrl: `https://drive.google.com/uc?export=download&id=${fileId}`,\n    userName: userName,\n    imageBase64: base64Image,\n    imageType: imageType,\n    imageMimeType: imageMimeType,\n    submissionTime: new Date().toISOString()\n  },\n  binary: $input.all()[0].binary\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [320, 300],
+      "id": "extract-data",
+      "name": "Extract & Process Form Data"
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.downloadUrl }}",
+        "options": {
+          "redirect": {
+            "redirect": {
+              "followRedirects": true,
+              "maxRedirects": 5
+            }
+          },
+          "timeout": 30000,
+          "response": {
+            "response": {
+              "responseFormat": "file"
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [540, 300],
+      "id": "download-audio",
+      "name": "Download Audio from Google Drive"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.assemblyai.com/v2/upload",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "authorization",
+              "value": "37ee3896d210470ab1465fe68db6e828"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "binaryData",
+        "inputDataFieldName": "data",
+        "options": {
+          "timeout": 60000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [760, 300],
+      "id": "upload-audio",
+      "name": "Upload Audio to AssemblyAI"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.assemblyai.com/v2/transcript",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "authorization",
+              "value": "37ee3896d210470ab1465fe68db6e828"
+            },
+            {
+              "name": "content-type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"audio_url\": \"{{ $json['upload_url'] }}\",\n  \"speech_model\": \"best\",\n  \"language_detection\": true,\n  \"punctuate\": true,\n  \"format_text\": true\n}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [980, 300],
+      "id": "start-transcription",
+      "name": "Start Transcription"
+    },
+    {
+      "parameters": {
+        "amount": 20
+      },
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [1200, 300],
+      "id": "initial-wait",
+      "name": "Initial Wait for Processing"
+    },
+    {
+      "parameters": {
+        "url": "=https://api.assemblyai.com/v2/transcript/{{ $node['Start Transcription'].json.id }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "authorization",
+              "value": "37ee3896d210470ab1465fe68db6e828"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1420, 300],
+      "id": "check-status",
+      "name": "Check Transcription Status"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "completed",
+              "leftValue": "={{ $json.status }}",
+              "rightValue": "completed",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [1640, 300],
+      "id": "status-check",
+      "name": "Is Transcription Complete?"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Create comprehensive data object for PDF generation\nconst transcriptionData = $input.all()[0].json;\nconst originalData = $node['Extract & Process Form Data'].json;\n\n// Format transcription data\nconst transcription = transcriptionData.text || 'No transcription available';\nconst confidence = transcriptionData.confidence ? Math.round(transcriptionData.confidence * 100) : 'N/A';\nconst language = transcriptionData.language_code || 'Unknown';\nconst duration = transcriptionData.audio_duration ? Math.round(transcriptionData.audio_duration) : 'Unknown';\n\n// Create image data URI\nconst imageDataUri = originalData.imageBase64 ? \n  `data:${originalData.imageMimeType};base64,${originalData.imageBase64}` : '';\n\n// Generate filename\nconst fileName = `audio_report_${originalData.userName.replace(/\\s+/g, '_')}_${new Date().getTime()}.pdf`;\n\nreturn [{\n  json: {\n    transcription: transcription,\n    confidence: confidence,\n    language: language,\n    duration: duration,\n    userName: originalData.userName,\n    submissionTime: new Date(originalData.submissionTime).toLocaleString(),\n    imageDataUri: imageDataUri,\n    fileName: fileName\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1860, 200],
+      "id": "process-data",
+      "name": "Process Transcription & Image"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Create professional HTML template for PDF\nconst data = $input.all()[0].json;\n\nconst htmlContent = `<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n    <meta charset=\"UTF-8\">\n    <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">\n    <title>Audio Transcription Report</title>\n    <style>\n        * {\n            margin: 0;\n            padding: 0;\n            box-sizing: border-box;\n        }\n        body {\n            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;\n            line-height: 1.6;\n            color: #333;\n            background-color: #fff;\n            padding: 40px;\n        }\n        .container {\n            max-width: 800px;\n            margin: 0 auto;\n        }\n        .header {\n            text-align: center;\n            margin-bottom: 40px;\n            padding: 30px 20px;\n            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);\n            color: white;\n            border-radius: 10px;\n        }\n        .header h1 {\n            font-size: 28px;\n            margin-bottom: 10px;\n            font-weight: 600;\n        }\n        .header p {\n            font-size: 16px;\n            opacity: 0.9;\n        }\n        .section {\n            margin-bottom: 30px;\n            padding: 25px;\n            background: #f8f9fa;\n            border-radius: 8px;\n            box-shadow: 0 2px 4px rgba(0,0,0,0.1);\n        }\n        .section h2 {\n            color: #2c3e50;\n            margin-bottom: 20px;\n            font-size: 20px;\n            display: flex;\n            align-items: center;\n        }\n        .section h2::before {\n            content: '';\n            width: 4px;\n            height: 20px;\n            background: #667eea;\n            margin-right: 12px;\n            border-radius: 2px;\n        }\n        .metadata {\n            display: grid;\n            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));\n            gap: 15px;\n            margin-bottom: 20px;\n        }\n        .metadata-item {\n            background: white;\n            padding: 15px;\n            border-radius: 6px;\n            border: 1px solid #e9ecef;\n        }\n        .metadata-label {\n            font-weight: 600;\n            color: #6c757d;\n            font-size: 12px;\n            text-transform: uppercase;\n            margin-bottom: 5px;\n        }\n        .metadata-value {\n            font-size: 16px;\n            color: #2c3e50;\n        }\n        .transcription {\n            background: white;\n            padding: 20px;\n            border-left: 5px solid #28a745;\n            border-radius: 0 6px 6px 0;\n            font-size: 16px;\n            line-height: 1.8;\n            margin: 20px 0;\n            box-shadow: 0 2px 4px rgba(40, 167, 69, 0.1);\n        }\n        .image-container {\n            text-align: center;\n            margin: 20px 0;\n        }\n        .image-container img {\n            max-width: 100%;\n            max-height: 400px;\n            height: auto;\n            border: 3px solid #e9ecef;\n            border-radius: 8px;\n            box-shadow: 0 4px 8px rgba(0,0,0,0.1);\n        }\n        .footer {\n            text-align: center;\n            margin-top: 40px;\n            padding: 20px;\n            border-top: 2px solid #e9ecef;\n            color: #6c757d;\n            font-size: 14px;\n        }\n        .footer .logo {\n            font-weight: bold;\n            color: #667eea;\n        }\n        @media print {\n            body { padding: 20px; }\n            .header { break-inside: avoid; }\n            .section { break-inside: avoid; }\n        }\n    </style>\n</head>\n<body>\n    <div class=\"container\">\n        <div class=\"header\">\n            <h1>🎵 Audio Transcription Report</h1>\n            <p>Generated on ${data.submissionTime}</p>\n        </div>\n        <div class=\"section\">\n            <h2>📊 Processing Details</h2>\n            <div class=\"metadata\">\n                <div class=\"metadata-item\">\n                    <div class=\"metadata-label\">Submitted By</div>\n                    <div class=\"metadata-value\">${data.userName}</div>\n                </div>\n                <div class=\"metadata-item\">\n                    <div class=\"metadata-label\">Confidence Score</div>\n                    <div class=\"metadata-value\">${data.confidence}%</div>\n                </div>\n                <div class=\"metadata-item\">\n                    <div class=\"metadata-label\">Language</div>\n                    <div class=\"metadata-value\">${data.language}</div>\n                </div>\n                <div class=\"metadata-item\">\n                    <div class=\"metadata-label\">Duration</div>\n                    <div class=\"metadata-value\">${data.duration}s</div>\n                </div>\n            </div>\n        </div>\n        <div class=\"section\">\n            <h2>📝 Audio Transcription</h2>\n            <div class=\"transcription\">\n                ${data.transcription}\n            </div>\n        </div>\n        <div class=\"section\">\n            <h2>🖼️ Uploaded Image</h2>\n            <div class=\"image-container\">\n                ${data.imageDataUri ? `<img src=\"${data.imageDataUri}\" alt=\"Uploaded Image\" />` : '<p style=\"color: #6c757d; font-style: italic;\">No image available</p>'}\n            </div>\n        </div>\n        <div class=\"footer\">\n            <p><span class=\"logo\">n8n Automation</span> • Powered by AssemblyAI</p>\n            <p>This report was automatically generated from your audio and image submission.</p>\n        </div>\n    </div>\n</body>\n</html>`;\n\nreturn [{\n  json: {\n    htmlContent: htmlContent,\n    fileName: data.fileName\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [2080, 200],
+      "id": "create-html",
+      "name": "Create PDF HTML Template"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.pdfshift.io/v3/convert/pdf",
+        "authentication": "genericCredential",
+        "genericAuthType": "httpBasicAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "content-type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"source\": {{ JSON.stringify($json.htmlContent) }},\n  \"landscape\": false,\n  \"format\": \"A4\",\n  \"margin\": {\n    \"top\": \"20mm\",\n    \"right\": \"20mm\",\n    \"bottom\": \"20mm\",\n    \"left\": \"20mm\"\n  },\n  \"wait_for\": \"networkidle0\",\n  \"timeout\": 30\n}",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "file"
+            }
+          },
+          "timeout": 45000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [2300, 200],
+      "id": "generate-pdf",
+      "name": "Generate PDF"
+    },
+    {
+      "parameters": {
+        "operation": "upload",
+        "name": "={{$node['Create PDF HTML Template'].json.fileName}}",
+        "resolveData": true,
+        "options": {
+          "parents": ["1aBcDeFgHiJkLmNoPqRsTuVwXyZ"]
+        }
+      },
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [2520, 200],
+      "id": "upload-to-drive",
+      "name": "Upload PDF to Google Drive"
+    },
+    {
+      "parameters": {
+        "amount": 30
+      },
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [1640, 500],
+      "id": "wait-more",
+      "name": "Wait More (Processing)"
+    },
+    {
+      "parameters": {
+        "url": "=https://api.assemblyai.com/v2/transcript/{{ $node['Start Transcription'].json.id }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "authorization",
+              "value": "37ee3896d210470ab1465fe68db6e828"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1860, 500],
+      "id": "recheck-status",
+      "name": "Recheck Transcription Status"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Final success notification with details\nconst driveData = $input.all()[0].json;\nconst fileName = $node['Create PDF HTML Template'].json.fileName;\nconst userName = $node['Process Transcription & Image'].json.userName;\n\nreturn [{\n  json: {\n    success: true,\n    message: 'PDF report successfully generated and uploaded to Google Drive!',\n    fileName: fileName,\n    driveFileId: driveData.id,\n    driveFileUrl: driveData.webViewLink,\n    userName: userName,\n    completedAt: new Date().toISOString()\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [2740, 200],
+      "id": "success-response",
+      "name": "Success Response"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Form Submission": {
+      "main": [
+        [
+          {
+            "node": "Extract & Process Form Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract & Process Form Data": {
+      "main": [
+        [
+          {
+            "node": "Download Audio from Google Drive",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Download Audio from Google Drive": {
+      "main": [
+        [
+          {
+            "node": "Upload Audio to AssemblyAI",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Upload Audio to AssemblyAI": {
+      "main": [
+        [
+          {
+            "node": "Start Transcription",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Start Transcription": {
+      "main": [
+        [
+          {
+            "node": "Initial Wait for Processing",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Initial Wait for Processing": {
+      "main": [
+        [
+          {
+            "node": "Check Transcription Status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Transcription Status": {
+      "main": [
+        [
+          {
+            "node": "Is Transcription Complete?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Transcription Complete?": {
+      "main": [
+        [
+          {
+            "node": "Process Transcription & Image",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Wait More (Processing)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Process Transcription & Image": {
+      "main": [
+        [
+          {
+            "node": "Create PDF HTML Template",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create PDF HTML Template": {
+      "main": [
+        [
+          {
+            "node": "Generate PDF",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate PDF": {
+      "main": [
+        [
+          {
+            "node": "Upload PDF to Google Drive",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Upload PDF to Google Drive": {
+      "main": [
+        [
+          {
+            "node": "Success Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait More (Processing)": {
+      "main": [
+        [
+          {
+            "node": "Recheck Transcription Status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Recheck Transcription Status": {
+      "main": [
+        [
+          {
+            "node": "Process Transcription & Image",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "versionId": "improved-v2.0.0",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "9ae11941efc773591a3e71eda685c2bd32805f3633e0b6ed4094762bf384137b"
+  },
+  "id": "enhanced-audio-image-pdf",
+  "tags": [
+    {
+      "id": "audio-processing",
+      "name": "Audio Processing"
+    },
+    {
+      "id": "pdf-generation",
+      "name": "PDF Generation"
+    }
+  ]
+}
