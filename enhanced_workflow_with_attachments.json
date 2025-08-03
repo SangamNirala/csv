@@ -1,0 +1,505 @@
+{
+  "name": "Audio, Image & JSON Workflow to PDF - Complete",
+  "nodes": [
+    {
+      "parameters": {
+        "formTitle": "🎵 Complete Audio Processing & Documentation Generator",
+        "formDescription": "Upload an image, provide Google Drive audio link, and attach workflow JSON to generate a comprehensive PDF report",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "Google Drive Audio URL",
+              "fieldType": "text",
+              "requiredField": true,
+              "fieldOptions": {
+                "placeholder": "https://drive.google.com/file/d/your-file-id/view",
+                "description": "Paste the shareable Google Drive link to your audio file"
+              }
+            },
+            {
+              "fieldLabel": "Upload Image",
+              "fieldType": "file",
+              "requiredField": true,
+              "fieldOptions": {
+                "acceptFileTypes": "image/jpeg,image/jpg,image/png,image/gif,image/webp",
+                "multipleFiles": false
+              }
+            },
+            {
+              "fieldLabel": "Upload Workflow JSON File",
+              "fieldType": "file",
+              "requiredField": true,
+              "fieldOptions": {
+                "acceptFileTypes": ".json,application/json",
+                "multipleFiles": false,
+                "description": "Upload the n8n workflow JSON file"
+              }
+            },
+            {
+              "fieldLabel": "Your Name (Optional)",
+              "fieldType": "text",
+              "requiredField": false,
+              "fieldOptions": {
+                "placeholder": "Enter your name for the PDF report"
+              }
+            }
+          ]
+        },
+        "respondWithOptions": {
+          "values": [
+            {
+              "key": "text",
+              "value": "✅ Thank you! Your files are being processed. A comprehensive PDF with transcript, image, and workflow documentation will be generated."
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2.2,
+      "position": [100, 300],
+      "id": "form-trigger",
+      "name": "Complete Form Submission",
+      "webhookId": "a72ecc3c-c03c-4986-8ffe-975a2e95a893"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Extract and process all form data including JSON file\nconst formData = $input.all()[0].json.formData;\nconst audioUrl = formData['Google Drive Audio URL'];\nconst userName = formData['Your Name (Optional)'] || 'User';\nconst binaryData = $input.all()[0].binary;\n\n// Extract Google Drive file ID\nlet fileId = '';\nif (audioUrl && audioUrl.includes('drive.google.com')) {\n  const patterns = [\n    /\\/d\\/([a-zA-Z0-9-_]+)/, // /d/FILE_ID\n    /id=([a-zA-Z0-9-_]+)/, // id=FILE_ID\n    /file\\/d\\/([a-zA-Z0-9-_]+)/, // file/d/FILE_ID\n    /open\\?id=([a-zA-Z0-9-_]+)/ // open?id=FILE_ID\n  ];\n  \n  for (const pattern of patterns) {\n    const match = audioUrl.match(pattern);\n    if (match) {\n      fileId = match[1];\n      break;\n    }\n  }\n}\n\nif (!fileId) {\n  throw new Error('Could not extract file ID from Google Drive URL.');\n}\n\n// Process image data\nlet imageBase64 = '';\nlet imageMimeType = 'image/png';\nif (binaryData && binaryData.data) {\n  imageBase64 = binaryData.data.data.toString('base64');\n  imageMimeType = binaryData.data.mimeType || 'image/png';\n}\n\n// Process JSON workflow file\nlet workflowJsonContent = '';\nlet workflowFileName = 'workflow.json';\nif (binaryData && binaryData['Upload Workflow JSON File']) {\n  const jsonBuffer = binaryData['Upload Workflow JSON File'].data;\n  workflowJsonContent = jsonBuffer.toString('utf8');\n  workflowFileName = binaryData['Upload Workflow JSON File'].fileName || 'workflow.json';\n  \n  // Validate JSON\n  try {\n    JSON.parse(workflowJsonContent);\n  } catch (e) {\n    throw new Error('Invalid JSON file uploaded. Please ensure it is a valid n8n workflow JSON.');\n  }\n}\n\nreturn [{\n  json: {\n    fileId: fileId,\n    downloadUrl: `https://drive.google.com/uc?export=download&id=${fileId}`,\n    userName: userName,\n    imageBase64: imageBase64,\n    imageMimeType: imageMimeType,\n    imageDataUri: imageBase64 ? `data:${imageMimeType};base64,${imageBase64}` : '',\n    workflowJsonContent: workflowJsonContent,\n    workflowFileName: workflowFileName,\n    submissionTime: new Date().toISOString()\n  },\n  binary: binaryData\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [320, 300],
+      "id": "process-form-data",
+      "name": "Process All Form Data"
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.downloadUrl }}",
+        "options": {
+          "redirect": {
+            "redirect": {
+              "followRedirects": true,
+              "maxRedirects": 5
+            }
+          },
+          "timeout": 30000,
+          "response": {
+            "response": {
+              "responseFormat": "file"
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [540, 300],
+      "id": "download-audio",
+      "name": "Download Audio from Google Drive"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.assemblyai.com/v2/upload",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "authorization",
+              "value": "37ee3896d210470ab1465fe68db6e828"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "binaryData",
+        "inputDataFieldName": "data",
+        "options": {
+          "timeout": 60000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [760, 300],
+      "id": "upload-audio",
+      "name": "Upload Audio to AssemblyAI"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.assemblyai.com/v2/transcript",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "authorization",
+              "value": "37ee3896d210470ab1465fe68db6e828"
+            },
+            {
+              "name": "content-type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"audio_url\": \"{{ $json['upload_url'] }}\",\n  \"speech_model\": \"best\",\n  \"language_detection\": true,\n  \"punctuate\": true,\n  \"format_text\": true\n}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [980, 300],
+      "id": "start-transcription",
+      "name": "Start Transcription"
+    },
+    {
+      "parameters": {
+        "amount": 20
+      },
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [1200, 300],
+      "id": "initial-wait",
+      "name": "Initial Wait"
+    },
+    {
+      "parameters": {
+        "url": "=https://api.assemblyai.com/v2/transcript/{{ $node['Start Transcription'].json.id }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "authorization",
+              "value": "37ee3896d210470ab1465fe68db6e828"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1420, 300],
+      "id": "check-status",
+      "name": "Check Transcription Status"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "completed",
+              "leftValue": "={{ $json.status }}",
+              "rightValue": "completed",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [1640, 300],
+      "id": "status-check",
+      "name": "Is Transcription Complete?"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Combine all data for comprehensive PDF generation\nconst transcriptionData = $input.all()[0].json;\nconst originalData = $node['Process All Form Data'].json;\n\n// Format transcription data\nconst transcription = transcriptionData.text || 'No transcription available';\nconst confidence = transcriptionData.confidence ? Math.round(transcriptionData.confidence * 100) : 'N/A';\nconst language = transcriptionData.language_code || 'Unknown';\nconst duration = transcriptionData.audio_duration ? Math.round(transcriptionData.audio_duration) : 'Unknown';\n\n// Process workflow JSON for display\nconst workflowJson = originalData.workflowJsonContent;\nlet workflowSummary = 'No workflow JSON provided';\nlet nodeCount = 0;\nlet workflowName = 'Unknown';\n\nif (workflowJson) {\n  try {\n    const parsedWorkflow = JSON.parse(workflowJson);\n    workflowName = parsedWorkflow.name || 'Unnamed Workflow';\n    nodeCount = parsedWorkflow.nodes ? parsedWorkflow.nodes.length : 0;\n    \n    // Create a formatted, readable version of JSON (first 2000 chars)\n    workflowSummary = JSON.stringify(parsedWorkflow, null, 2);\n    if (workflowSummary.length > 2000) {\n      workflowSummary = workflowSummary.substring(0, 2000) + '\\n\\n... (truncated for display)';\n    }\n  } catch (e) {\n    workflowSummary = 'Error parsing workflow JSON';\n  }\n}\n\nconst fileName = `complete_report_${originalData.userName.replace(/\\s+/g, '_')}_${new Date().getTime()}.pdf`;\n\nreturn [{\n  json: {\n    transcription: transcription,\n    confidence: confidence,\n    language: language,\n    duration: duration,\n    userName: originalData.userName,\n    submissionTime: new Date(originalData.submissionTime).toLocaleString(),\n    imageDataUri: originalData.imageDataUri,\n    workflowName: workflowName,\n    workflowFileName: originalData.workflowFileName,\n    nodeCount: nodeCount,\n    workflowJsonContent: workflowSummary,\n    fileName: fileName\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1860, 200],
+      "id": "combine-data",
+      "name": "Combine All Data"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Create comprehensive HTML template with all attachments\nconst data = $input.all()[0].json;\n\nconst htmlContent = `<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n    <meta charset=\"UTF-8\">\n    <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">\n    <title>Complete Audio Processing Report</title>\n    <style>\n        * {\n            margin: 0;\n            padding: 0;\n            box-sizing: border-box;\n        }\n        body {\n            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;\n            line-height: 1.6;\n            color: #333;\n            background-color: #fff;\n            padding: 30px;\n        }\n        .container {\n            max-width: 900px;\n            margin: 0 auto;\n        }\n        .header {\n            text-align: center;\n            margin-bottom: 40px;\n            padding: 40px 20px;\n            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);\n            color: white;\n            border-radius: 15px;\n        }\n        .header h1 {\n            font-size: 32px;\n            margin-bottom: 10px;\n            font-weight: 700;\n        }\n        .header p {\n            font-size: 18px;\n            opacity: 0.9;\n        }\n        .section {\n            margin-bottom: 35px;\n            padding: 30px;\n            background: #f8f9fa;\n            border-radius: 10px;\n            box-shadow: 0 4px 8px rgba(0,0,0,0.1);\n        }\n        .section h2 {\n            color: #2c3e50;\n            margin-bottom: 25px;\n            font-size: 24px;\n            display: flex;\n            align-items: center;\n        }\n        .section h2::before {\n            content: '';\n            width: 5px;\n            height: 24px;\n            background: #667eea;\n            margin-right: 15px;\n            border-radius: 3px;\n        }\n        .metadata {\n            display: grid;\n            grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));\n            gap: 20px;\n            margin-bottom: 25px;\n        }\n        .metadata-item {\n            background: white;\n            padding: 20px;\n            border-radius: 8px;\n            border: 1px solid #e9ecef;\n            box-shadow: 0 2px 4px rgba(0,0,0,0.05);\n        }\n        .metadata-label {\n            font-weight: 700;\n            color: #6c757d;\n            font-size: 12px;\n            text-transform: uppercase;\n            margin-bottom: 8px;\n            letter-spacing: 0.5px;\n        }\n        .metadata-value {\n            font-size: 18px;\n            color: #2c3e50;\n            font-weight: 500;\n        }\n        .transcription {\n            background: white;\n            padding: 25px;\n            border-left: 6px solid #28a745;\n            border-radius: 0 8px 8px 0;\n            font-size: 16px;\n            line-height: 1.8;\n            margin: 25px 0;\n            box-shadow: 0 3px 6px rgba(40, 167, 69, 0.1);\n        }\n        .image-container {\n            text-align: center;\n            margin: 25px 0;\n        }\n        .image-container img {\n            max-width: 100%;\n            max-height: 500px;\n            height: auto;\n            border: 4px solid #e9ecef;\n            border-radius: 10px;\n            box-shadow: 0 6px 12px rgba(0,0,0,0.15);\n        }\n        .json-container {\n            background: #2d3748;\n            color: #e2e8f0;\n            padding: 25px;\n            border-radius: 8px;\n            font-family: 'Courier New', monospace;\n            font-size: 12px;\n            line-height: 1.5;\n            overflow-x: auto;\n            white-space: pre-wrap;\n            word-wrap: break-word;\n            margin: 20px 0;\n            box-shadow: inset 0 2px 4px rgba(0,0,0,0.1);\n        }\n        .workflow-stats {\n            display: flex;\n            justify-content: space-around;\n            background: white;\n            padding: 20px;\n            border-radius: 8px;\n            margin: 20px 0;\n            box-shadow: 0 2px 4px rgba(0,0,0,0.05);\n        }\n        .workflow-stat {\n            text-align: center;\n        }\n        .workflow-stat-number {\n            font-size: 24px;\n            font-weight: bold;\n            color: #667eea;\n        }\n        .workflow-stat-label {\n            font-size: 14px;\n            color: #6c757d;\n            text-transform: uppercase;\n            letter-spacing: 0.5px;\n        }\n        .footer {\n            text-align: center;\n            margin-top: 50px;\n            padding: 25px;\n            border-top: 3px solid #e9ecef;\n            color: #6c757d;\n            font-size: 16px;\n        }\n        .footer .logo {\n            font-weight: bold;\n            color: #667eea;\n            font-size: 18px;\n        }\n        @media print {\n            body { padding: 15px; }\n            .header { break-inside: avoid; }\n            .section { break-inside: avoid; }\n            .json-container { font-size: 10px; }\n        }\n    </style>\n</head>\n<body>\n    <div class=\"container\">\n        <div class=\"header\">\n            <h1>🎵 Complete Audio Processing Report</h1>\n            <p>Generated on ${data.submissionTime}</p>\n        </div>\n        \n        <div class=\"section\">\n            <h2>📊 Processing Summary</h2>\n            <div class=\"metadata\">\n                <div class=\"metadata-item\">\n                    <div class=\"metadata-label\">Submitted By</div>\n                    <div class=\"metadata-value\">${data.userName}</div>\n                </div>\n                <div class=\"metadata-item\">\n                    <div class=\"metadata-label\">Confidence Score</div>\n                    <div class=\"metadata-value\">${data.confidence}%</div>\n                </div>\n                <div class=\"metadata-item\">\n                    <div class=\"metadata-label\">Language</div>\n                    <div class=\"metadata-value\">${data.language}</div>\n                </div>\n                <div class=\"metadata-item\">\n                    <div class=\"metadata-label\">Duration</div>\n                    <div class=\"metadata-value\">${data.duration}s</div>\n                </div>\n            </div>\n        </div>\n        \n        <div class=\"section\">\n            <h2>📝 Audio Transcription</h2>\n            <div class=\"transcription\">\n                ${data.transcription}\n            </div>\n        </div>\n        \n        <div class=\"section\">\n            <h2>🖼️ Uploaded Image</h2>\n            <div class=\"image-container\">\n                ${data.imageDataUri ? `<img src=\"${data.imageDataUri}\" alt=\"Uploaded Image\" />` : '<p style=\"color: #6c757d; font-style: italic;\">No image available</p>'}\n            </div>\n        </div>\n        \n        <div class=\"section\">\n            <h2>⚙️ n8n Workflow Documentation</h2>\n            <div class=\"workflow-stats\">\n                <div class=\"workflow-stat\">\n                    <div class=\"workflow-stat-number\">${data.nodeCount}</div>\n                    <div class=\"workflow-stat-label\">Nodes</div>\n                </div>\n                <div class=\"workflow-stat\">\n                    <div class=\"workflow-stat-number\">1</div>\n                    <div class=\"workflow-stat-label\">Workflow</div>\n                </div>\n                <div class=\"workflow-stat\">\n                    <div class=\"workflow-stat-number\">JSON</div>\n                    <div class=\"workflow-stat-label\">Format</div>\n                </div>\n            </div>\n            <h3 style=\"color: #2c3e50; margin: 20px 0 10px 0;\">Workflow Name: ${data.workflowName}</h3>\n            <p style=\"color: #6c757d; margin-bottom: 15px;\">File: ${data.workflowFileName}</p>\n            \n            <h4 style=\"color: #2c3e50; margin: 25px 0 15px 0;\">Workflow JSON Content:</h4>\n            <div class=\"json-container\">${data.workflowJsonContent}</div>\n        </div>\n        \n        <div class=\"footer\">\n            <p><span class=\"logo\">n8n Complete Automation Report</span></p>\n            <p>Powered by AssemblyAI • Generated with Audio, Image & Workflow JSON</p>\n            <p style=\"margin-top: 10px; font-size: 14px;\">This comprehensive report includes audio transcription, uploaded image, and complete n8n workflow documentation.</p>\n        </div>\n    </div>\n</body>\n</html>`;\n\nreturn [{\n  json: {\n    htmlContent: htmlContent,\n    fileName: data.fileName\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [2080, 200],
+      "id": "create-comprehensive-html",
+      "name": "Create Comprehensive HTML"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.pdfshift.io/v3/convert/pdf",
+        "authentication": "genericCredential",
+        "genericAuthType": "httpBasicAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "content-type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"source\": {{ JSON.stringify($json.htmlContent) }},\n  \"landscape\": false,\n  \"format\": \"A4\",\n  \"margin\": {\n    \"top\": \"15mm\",\n    \"right\": \"15mm\",\n    \"bottom\": \"15mm\",\n    \"left\": \"15mm\"\n  },\n  \"wait_for\": \"networkidle0\",\n  \"timeout\": 45\n}",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "file"
+            }
+          },
+          "timeout": 60000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [2300, 200],
+      "id": "generate-comprehensive-pdf",
+      "name": "Generate Comprehensive PDF"
+    },
+    {
+      "parameters": {
+        "operation": "upload",
+        "name": "={{$node['Create Comprehensive HTML'].json.fileName}}",
+        "resolveData": true,
+        "options": {
+          "parents": ["1aBcDeFgHiJkLmNoPqRsTuVwXyZ"]
+        }
+      },
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [2520, 200],
+      "id": "upload-complete-pdf",
+      "name": "Upload Complete PDF to Google Drive"
+    },
+    {
+      "parameters": {
+        "amount": 30
+      },
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [1640, 500],
+      "id": "wait-more",
+      "name": "Wait More"
+    },
+    {
+      "parameters": {
+        "url": "=https://api.assemblyai.com/v2/transcript/{{ $node['Start Transcription'].json.id }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "authorization",
+              "value": "37ee3896d210470ab1465fe68db6e828"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1860, 500],
+      "id": "recheck-status",
+      "name": "Recheck Status"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Final success response with comprehensive details\nconst driveData = $input.all()[0].json;\nconst fileName = $node['Create Comprehensive HTML'].json.fileName;\nconst userName = $node['Combine All Data'].json.userName;\nconst nodeCount = $node['Combine All Data'].json.nodeCount;\nconst workflowName = $node['Combine All Data'].json.workflowName;\n\nreturn [{\n  json: {\n    success: true,\n    message: 'Comprehensive PDF report successfully generated with transcript, image, and workflow JSON!',\n    fileName: fileName,\n    driveFileId: driveData.id,\n    driveFileUrl: driveData.webViewLink,\n    userName: userName,\n    workflowName: workflowName,\n    nodeCount: nodeCount,\n    completedAt: new Date().toISOString(),\n    reportSections: [\n      'Audio Transcription',\n      'Uploaded Image',\n      'n8n Workflow JSON Documentation',\n      'Processing Metadata'\n    ]\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [2740, 200],
+      "id": "final-success",
+      "name": "Final Success Response"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Complete Form Submission": {
+      "main": [
+        [
+          {
+            "node": "Process All Form Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Process All Form Data": {
+      "main": [
+        [
+          {
+            "node": "Download Audio from Google Drive",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Download Audio from Google Drive": {
+      "main": [
+        [
+          {
+            "node": "Upload Audio to AssemblyAI",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Upload Audio to AssemblyAI": {
+      "main": [
+        [
+          {
+            "node": "Start Transcription",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Start Transcription": {
+      "main": [
+        [
+          {
+            "node": "Initial Wait",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Initial Wait": {
+      "main": [
+        [
+          {
+            "node": "Check Transcription Status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Transcription Status": {
+      "main": [
+        [
+          {
+            "node": "Is Transcription Complete?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Transcription Complete?": {
+      "main": [
+        [
+          {
+            "node": "Combine All Data",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Wait More",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Combine All Data": {
+      "main": [
+        [
+          {
+            "node": "Create Comprehensive HTML",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create Comprehensive HTML": {
+      "main": [
+        [
+          {
+            "node": "Generate Comprehensive PDF",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate Comprehensive PDF": {
+      "main": [
+        [
+          {
+            "node": "Upload Complete PDF to Google Drive",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Upload Complete PDF to Google Drive": {
+      "main": [
+        [
+          {
+            "node": "Final Success Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait More": {
+      "main": [
+        [
+          {
+            "node": "Recheck Status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Recheck Status": {
+      "main": [
+        [
+          {
+            "node": "Combine All Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "versionId": "comprehensive-v3.0.0",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "9ae11941efc773591a3e71eda685c2bd32805f3633e0b6ed4094762bf384137b"
+  },
+  "id": "comprehensive-audio-image-json-pdf",
+  "tags": [
+    {
+      "id": "complete-documentation",
+      "name": "Complete Documentation"
+    },
+    {
+      "id": "workflow-attachment",
+      "name": "Workflow Attachment"
+    }
+  ]
+}
